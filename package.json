@@ -1,0 +1,23 @@
+{
+  "name": "claude-learn-rep",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n backend,frontend -c green,blue \"npm:dev:backend\" \"npm:dev:frontend\"",
+    "dev:backend": "npm run dev -w backend",
+    "dev:frontend": "npm start -w frontend",
+    "build": "npm run build --workspaces",
+    "test": "npm test -w backend && npm test -w frontend -- --watch=false",
+    "prepare": "git config core.hooksPath .githooks || exit 0"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

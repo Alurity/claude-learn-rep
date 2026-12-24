@@ -1,0 +1,2 @@
+# Git hooks are shell scripts and need LF line endings on every OS.
+.githooks/* text eol=lf
