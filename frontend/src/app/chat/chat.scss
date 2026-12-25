@@ -1,0 +1,81 @@
+:host {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 250px;
+  height: 100dvh;
+  border-left: 1px solid #ddd;
+  font-family: system-ui, sans-serif;
+  font-size: 0.875rem;
+}
+
+h2 {
+  margin: 0;
+  padding: 0.75rem;
+  border-bottom: 1px solid #ddd;
+  font-size: 1rem;
+}
+
+.history {
+  flex: 1;
+  min-height: 0;
+  padding: 0.75rem;
+  overflow-y: auto;
+}
+
+.message {
+  width: fit-content;
+  margin-right: 1rem;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  background: #eef2f7;
+
+  p {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  time {
+    color: #5a6270;
+    font-size: 0.75rem;
+  }
+}
+
+.message.user {
+  margin-right: 0;
+  margin-left: auto;
+  background: #d8e8ff;
+}
+
+.empty,
+.thinking {
+  margin: 0;
+  color: #5a6270;
+}
+
+.error {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  color: #b00020;
+}
+
+form {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-top: 1px solid #ddd;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+}
+
+input,
+button {
+  padding: 0.375rem 0.5rem;
+  font: inherit;
+}

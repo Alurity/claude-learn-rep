@@ -12,6 +12,13 @@ npm test        # runs all tests
 npm run build   # builds both into their dist/ folders
 ```
 
+## AI chat
+
+The chat answers come from an AI model on [Groq](https://console.groq.com/). Create `backend/.env` with the line `GROQ_API_KEY=<your key>` and restart `npm run dev`.
+Git ignores `.env`, and the key stays on the backend.
+
+## Development
+
 In development, the Angular dev server proxies `/api` to the backend (`frontend/proxy.conf.json`).
 If you change the backend's `PORT`, update the proxy target too.
 

@@ -1,8 +1,9 @@
-import { app } from './app.ts';
+import { askChatAssistant } from './chat-assistant.ts';
+import { createApp } from './app.ts';
 
 const port = Number(process.env['PORT'] ?? 3000);
 
-app.listen(port, (error) => {
+createApp(askChatAssistant).listen(port, (error) => {
   if (error) throw error;
   console.log(`Backend listening on http://localhost:${port}`);
 });

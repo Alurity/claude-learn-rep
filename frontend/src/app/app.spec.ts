@@ -16,6 +16,8 @@ describe('App', () => {
 
   it('shows the backend status', async () => {
     const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/messages').flush([]);
     http.expectOne('/api/health').flush({ status: 'ok' });
     await fixture.whenStable();
     expect(fixture.nativeElement.textContent).toContain('Backend: ok');
@@ -23,6 +25,8 @@ describe('App', () => {
 
   it('shows when the backend is unavailable', async () => {
     const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/messages').flush([]);
     http.expectOne('/api/health').error(new ProgressEvent('error'));
     await fixture.whenStable();
     expect(fixture.nativeElement.textContent).toContain('Backend: unavailable');

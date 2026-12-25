@@ -1,4 +1,16 @@
+.layout {
+  display: flex;
+}
+
 main {
+  flex: 1;
+  min-width: 0;
   padding: 2rem;
   font-family: system-ui, sans-serif;
+}
+
+@media (max-width: 600px) {
+  .layout {
+    flex-direction: column;
+  }
 }

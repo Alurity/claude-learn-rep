@@ -1,0 +1,50 @@
+<h2>Chat</h2>
+
+<div
+  #history
+  class="history"
+  role="log"
+  aria-label="Message history"
+  tabindex="0"
+  [attr.aria-busy]="!!pending()"
+>
+  @for (message of messages(); track message.id) {
+    <div class="message" [class.user]="message.role === 'user'">
+      <p>{{ message.text }}</p>
+      <time [attr.datetime]="message.createdAt">{{ message.createdAt | date: 'short' }}</time>
+    </div>
+  } @empty {
+    @if (loaded() && !pending()) {
+      <p class="empty">No messages yet</p>
+    }
+  }
+  @if (pending()) {
+    <div class="message user">
+      <p>{{ pending() }}</p>
+    </div>
+    @if (answer()) {
+      <div class="message">
+        <p>{{ answer() }}</p>
+      </div>
+    } @else {
+      <p class="thinking">Thinking…</p>
+    }
+  }
+</div>
+
+@if (error()) {
+  <p class="error" role="alert">{{ error() }}</p>
+}
+
+<form (submit)="send($event, input)">
+  <input
+    #input
+    type="text"
+    aria-label="Message"
+    placeholder="Message"
+    autocomplete="off"
+    maxlength="1000"
+    [readOnly]="!!pending()"
+  />
+  <button type="submit" [disabled]="!!pending()">Send</button>
+</form>

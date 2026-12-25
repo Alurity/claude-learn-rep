@@ -3,9 +3,10 @@ import { Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterOutlet } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
+import { Chat } from './chat/chat';
 
 @Component({
-  imports: [RouterOutlet],
+  imports: [Chat, RouterOutlet],
   selector: 'app-root',
   styleUrl: './app.scss',
   templateUrl: './app.html',
