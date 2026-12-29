@@ -4,9 +4,10 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterOutlet } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
 import { Chat } from './chat/chat';
+import { Dashboard } from './dashboard/dashboard';
 
 @Component({
-  imports: [Chat, RouterOutlet],
+  imports: [Chat, Dashboard, RouterOutlet],
   selector: 'app-root',
   styleUrl: './app.scss',
   templateUrl: './app.html',

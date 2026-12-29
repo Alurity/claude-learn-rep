@@ -5,10 +5,12 @@ import { afterEach, beforeEach, mock, test } from 'node:test';
 import express from 'express';
 import type { AnswerPart, ChatTurn } from './chat-assistant.ts';
 import { createChatRouter } from './chat-router.ts';
-import type { Task } from './task.ts';
+import { createTaskStore, type TaskStore } from '../tasks/task-store.ts';
+import type { Task } from '../tasks/task.ts';
 
 let server: Server;
 let baseUrl: string;
+let taskStore: TaskStore;
 const ask = mock.fn<(conversation: ChatTurn[], signal: AbortSignal) => AsyncIterable<AnswerPart>>();
 
 beforeEach(async () => {
@@ -17,9 +19,10 @@ beforeEach(async () => {
     yield textPart('answer to ');
     yield textPart(`${conversation.at(-1)?.text}`);
   });
+  taskStore = createTaskStore();
   server = express()
     .use(express.json())
-    .use('/api/messages', createChatRouter(ask))
+    .use('/api/messages', createChatRouter(ask, taskStore))
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
@@ -178,7 +181,8 @@ test('a task created by the AI is saved with the message', async () => {
   const events = await readEvents(await postMessage({ text: 'create a task: call Anna' }));
   assert.deepEqual(events[0], { type: 'delta', text: 'Done' });
   const [question, answer] = events[1].messages;
-  assert.deepEqual(question.task, task);
+  assert.deepEqual(question.task, { id: 1, ...task });
+  assert.deepEqual(taskStore.list(), [question.task]);
   assert.equal('task' in answer, false);
   assert.deepEqual(await getHistory(), [question, answer]);
 });
@@ -193,6 +197,32 @@ test('a task that the user only mentioned is saved as a suggestion', async () =>
   const [question] = await getHistory();
   assert.deepEqual(question.suggestedTask, task);
   assert.equal('task' in question, false);
+  assert.deepEqual(taskStore.list(), []);
+});
+
+test('a suggested task can be made into a created one', async () => {
+  const task: Task = { title: 'Call Anna', dueDate: null, priority: 'medium' };
+  ask.mock.mockImplementation(async function* () {
+    yield { type: 'task', task, requested: false };
+    yield textPart('Good luck');
+  });
+  await (await postMessage({ text: 'I need to call Anna' })).text();
+  const makeTask = (id: number) =>
+    fetch(`${baseUrl}/api/messages/${id}/task`, { method: 'POST' });
+
+  // The second request must change nothing.
+  for (let i = 0; i < 2; i++) {
+    const res = await makeTask(1);
+    assert.equal(res.status, 200);
+    const [question] = await getHistory();
+    assert.deepEqual(await res.json(), question);
+    assert.deepEqual(question.task, { id: 1, ...task });
+    assert.deepEqual(taskStore.list(), [question.task]);
+    assert.equal('suggestedTask' in question, false);
+  }
+
+  // Message 2 is the answer, which has no task, and message 99 does not exist.
+  for (const id of [2, 99]) assert.equal((await makeTask(id)).status, 404);
 });
 
 test('invalid messages are rejected', async () => {

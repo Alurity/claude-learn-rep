@@ -2,14 +2,15 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AnswerPart, ChatTurn } from './chat-assistant.ts';
-import type { Task } from './task.ts';
+import type { CreatedTask, TaskStore } from '../tasks/task-store.ts';
+import type { Task } from '../tasks/task.ts';
 
 interface Message extends ChatTurn {
   id: number;
   createdAt: string;
-  /** The task that the AI created, if the user asked for one in this message. */
-  task?: Task;
-  /** The task that the user only mentioned in this message, without asking to create it. */
+  /** The created task: the user asked for it in this message, or made it from the suggestion. */
+  task?: CreatedTask;
+  /** The task that the user only mentioned in this message and has not created yet. */
   suggestedTask?: Task;
 }
 
@@ -32,9 +33,11 @@ const NewMessage = z.object({
 /**
  * `ask` yields the AI answer to the last turn of the conversation, piece by piece, until `signal` stops it.
  * If there is a task in that turn, it also yields the task.
+ * The tasks that the user creates in the chat are saved in `taskStore`.
  */
 export function createChatRouter(
   ask: (conversation: ChatTurn[], signal: AbortSignal) => AsyncIterable<AnswerPart>,
+  taskStore: Pick<TaskStore, 'create'>,
 ) {
   const router = Router();
 
@@ -75,12 +78,12 @@ export function createChatRouter(
     inProgress.add(controller);
 
     let answer = '';
-    let tasks: Pick<Message, 'task' | 'suggestedTask'> = {};
+    let taskPart: Extract<AnswerPart, { type: 'task' }> | undefined;
     try {
       for await (const part of ask([...messages, question], signal)) {
         if (signal.aborted) break;
         if (part.type === 'task') {
-          tasks = part.requested ? { task: part.task } : { suggestedTask: part.task };
+          taskPart = part;
           continue;
         }
         const { text } = part;
@@ -107,16 +110,36 @@ export function createChatRouter(
       inProgress.delete(controller);
     }
 
+    const taskFields = (): Pick<Message, 'task' | 'suggestedTask'> => {
+      if (!taskPart) return {};
+      return taskPart.requested
+        ? { task: taskStore.create(taskPart.task) }
+        : { suggestedTask: taskPart.task };
+    };
     // Stopped before the first word: there is no answer, so the question is not saved either.
     const saved = answer.trim()
       ? [
-          addMessage({ ...question, ...tasks }, askedAt),
+          addMessage({ ...question, ...taskFields() }, askedAt),
           addMessage({ role: 'assistant', text: answer.trim() }, new Date().toISOString()),
         ]
       : [];
     if (!res.headersSent) res.status(201).type('application/x-ndjson');
     write({ type: 'done', messages: saved });
     res.end();
+  });
+
+  // Turns the suggested task of a message into a created one. Repeating the request changes nothing.
+  router.post('/:id/task', (req, res) => {
+    const message = messages.find(({ id }) => String(id) === req.params.id);
+    if (message?.suggestedTask) {
+      message.task = taskStore.create(message.suggestedTask);
+      delete message.suggestedTask;
+    }
+    if (!message?.task) {
+      res.status(404).json({ error: 'There is no task in this message' });
+      return;
+    }
+    res.json(message);
   });
 
   // There is one shared conversation, so this stops every answer being written in it.

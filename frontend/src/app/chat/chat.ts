@@ -1,5 +1,6 @@
 import { DatePipe, JsonPipe } from '@angular/common';
 import { afterRenderEffect, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { TaskStore } from '../tasks/task-store';
 import { ChatApi, Message } from './chat-api';
 
 @Component({
@@ -10,6 +11,7 @@ import { ChatApi, Message } from './chat-api';
 })
 export class Chat {
   private readonly api = inject(ChatApi);
+  private readonly taskStore = inject(TaskStore);
   private readonly history = viewChild.required<ElementRef<HTMLElement>>('history');
 
   protected readonly messages = signal<Message[]>([]);
@@ -60,6 +62,7 @@ export class Chat {
           this.answer.update((answer) => answer + event.text);
         } else {
           this.messages.update((messages) => [...messages, ...event.messages]);
+          for (const { task } of event.messages) if (task) this.taskStore.add(task);
           this.finish();
           // Stopped before the first word, so nothing was saved.
           if (!event.messages.length) input.value = text;
@@ -88,11 +91,16 @@ export class Chat {
 
   /** Turns the task that the AI found in a message into a created one. */
   protected makeTask(id: number): void {
-    this.messages.update((messages) =>
-      messages.map((message) =>
-        message.id === id ? { ...message, task: message.suggestedTask } : message,
-      ),
-    );
+    this.error.set('');
+    this.api.makeTask(id).subscribe({
+      next: (changed) => {
+        this.messages.update((messages) =>
+          messages.map((message) => (message.id === id ? changed : message)),
+        );
+        if (changed.task) this.taskStore.add(changed.task);
+      },
+      error: () => this.error.set('Could not create the task. Please try again.'),
+    });
   }
 
   private finish(): void {

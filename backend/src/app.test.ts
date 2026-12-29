@@ -30,6 +30,12 @@ test('the chat is connected at /api/messages', async () => {
   assert.deepEqual(await res.json(), []);
 });
 
+test('the tasks are connected at /api/tasks', async () => {
+  const res = await fetch(`${baseUrl}/api/tasks`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), []);
+});
+
 test('unknown API routes return a JSON 404', async () => {
   const res = await fetch(`${baseUrl}/api/nope`);
   assert.equal(res.status, 404);

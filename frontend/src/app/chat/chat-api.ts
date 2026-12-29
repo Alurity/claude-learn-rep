@@ -1,24 +1,17 @@
 import { HttpClient, HttpEventType } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { concatMap, defer, Observable } from 'rxjs';
+import { CreatedTask, Task } from '../tasks/task-store';
 
 export interface Message {
   id: number;
   role: 'user' | 'assistant';
   text: string;
   createdAt: string;
-  /** The task that the AI created, if the user asked for one in this message. */
-  task?: Task;
-  /** The task that the user only mentioned in this message, without asking to create it. */
+  /** The created task: the user asked for it in this message, or made it from the suggestion. */
+  task?: CreatedTask;
+  /** The task that the user only mentioned in this message and has not created yet. */
   suggestedTask?: Task;
-}
-
-/** The JSON that the AI makes from a message. */
-export interface Task {
-  title: string;
-  /** YYYY-MM-DD, or null when the message has no date. */
-  dueDate: string | null;
-  priority: 'low' | 'medium' | 'high';
 }
 
 /**
@@ -38,6 +31,11 @@ export class ChatApi {
   /** Stops the answer being written. `send` then emits the part that was saved. */
   stop(): Observable<void> {
     return this.http.post<void>('/api/messages/stop', null);
+  }
+
+  /** Creates the task suggested in a message and returns the changed message. */
+  makeTask(messageId: number): Observable<Message> {
+    return this.http.post<Message>(`/api/messages/${messageId}/task`, null);
   }
 
   /** Sends a message and emits the AI answer while it is being written. */

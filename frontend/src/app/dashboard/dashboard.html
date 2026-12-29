@@ -1,0 +1,23 @@
+<h2>Tasks</h2>
+
+@if (tasks().length) {
+  <ul>
+    @for (task of tasks(); track task.id) {
+      <li>
+        <span class="title">{{ task.title }}</span>
+        <span class="details">
+          @if (task.dueDate) {
+            <time [attr.datetime]="task.dueDate">{{ task.dueDate | date: 'mediumDate' }}</time> ·
+          }
+          {{ task.priority }} priority
+        </span>
+      </li>
+    }
+  </ul>
+} @else if (status() === 'loaded') {
+  <p class="empty">No tasks yet</p>
+}
+
+@if (status() === 'failed') {
+  <p class="error" role="alert">Could not load the tasks</p>
+}

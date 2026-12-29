@@ -20,5 +20,8 @@ export function describeTaskFields(sentAt: Date): string {
   });
   return `- title: a short summary of what to do, in the language of the message.
 - dueDate: the date as YYYY-MM-DD, or null if the message has no date. The message was sent on ${today}. The next days are ${nextDays.join(', ')}.
+  The date can be in any format and language: in numbers, in words, or relative to the day of the message.
+  In numbers, the day comes before the month: 07/08 and 7.8 are 7 August. Only if that is impossible, the month comes first: 08/27 is 27 August. A date that starts with a four-digit year is year, month, day.
+  If there is no year, use the first such date that is not before the day of the message, even if it is in the next year. Never use null just because the date is unclear or has passed this year.
 - priority: "high" if it is urgent, "low" if it can wait, otherwise "medium".`;
 }

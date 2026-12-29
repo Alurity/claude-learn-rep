@@ -1,0 +1,32 @@
+h2 {
+  font-size: 1.25rem;
+}
+
+ul {
+  max-width: 40rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  margin-bottom: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid #ddd;
+  border-radius: 0.5rem;
+}
+
+.title {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.details,
+.empty {
+  color: #5a6270;
+  font-size: 0.875rem;
+}
+
+.error {
+  color: #b00020;
+}

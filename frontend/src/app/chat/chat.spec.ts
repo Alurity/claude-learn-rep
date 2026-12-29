@@ -151,9 +151,28 @@ describe('Chat', () => {
     expect(element.querySelector('.message pre')).toBeNull();
 
     buttons[0].click();
+    http
+      .expectOne({ method: 'POST', url: '/api/messages/3/task' })
+      .flush({ ...message(3, 'I need to call Anna'), task });
     await fixture.whenStable();
     expect(JSON.parse(element.querySelector('.message pre')!.textContent!)).toEqual(task);
     expect(element.querySelector('.make-task')).toBeNull();
+  });
+
+  it('shows an error and keeps the button when the task cannot be created', async () => {
+    const suggestedTask = { title: 'Call Anna', dueDate: null, priority: 'high' };
+    http
+      .expectOne('/api/messages')
+      .flush([{ ...message(1, 'I need to call Anna'), suggestedTask }]);
+    await fixture.whenStable();
+    element.querySelector<HTMLButtonElement>('.make-task')!.click();
+    http
+      .expectOne({ method: 'POST', url: '/api/messages/1/task' })
+      .error(new ProgressEvent('error'));
+    await fixture.whenStable();
+    expect(element.querySelector('[role=alert]')!.textContent).toContain('Could not create');
+    expect(element.querySelector('.make-task')).toBeTruthy();
+    expect(element.querySelector('.message pre')).toBeNull();
   });
 
   it('shows the task that the AI created', async () => {
