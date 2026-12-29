@@ -12,6 +12,21 @@
     <div class="message" [class.user]="message.role === 'user'">
       <p>{{ message.text }}</p>
       <time [attr.datetime]="message.createdAt">{{ message.createdAt | date: 'short' }}</time>
+      @if (message.role === 'user') {
+        @let task = tasks()[message.id];
+        @if (task && task !== 'loading') {
+          <pre>{{ task | json }}</pre>
+        } @else {
+          <button
+            type="button"
+            class="make-task"
+            [disabled]="task === 'loading'"
+            (click)="makeTask(message.id)"
+          >
+            {{ task === 'loading' ? 'Making task…' : 'Make task' }}
+          </button>
+        }
+      }
     </div>
   } @empty {
     @if (loaded() && !pending()) {
@@ -46,5 +61,9 @@
     maxlength="1000"
     [readOnly]="!!pending()"
   />
-  <button type="submit" [disabled]="!!pending()">Send</button>
+  @if (pending()) {
+    <button type="button" class="stop" [disabled]="stopping()" (click)="stop(input)">Stop</button>
+  } @else {
+    <button type="submit">Send</button>
+  }
 </form>

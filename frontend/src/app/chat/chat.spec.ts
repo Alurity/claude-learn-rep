@@ -28,11 +28,7 @@ describe('Chat', () => {
     fixture.detectChanges();
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-    http.verify();
-  });
+  afterEach(() => http.verify());
 
   function submit(text: string): HTMLInputElement {
     const input = element.querySelector('input')!;
@@ -49,7 +45,6 @@ describe('Chat', () => {
   });
 
   it('sends a message and shows the AI answer as it arrives', async () => {
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     http.expectOne('/api/messages').flush([]);
     const input = submit('  hello ');
     const req = http.expectOne({ method: 'POST', url: '/api/messages' });
@@ -77,29 +72,53 @@ describe('Chat', () => {
     expect(input.value).toBe('');
   });
 
-  it('shows the answer piece by piece even when it arrives all at once', () => {
-    vi.useFakeTimers();
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  it('stops the answer and keeps the part that was saved', async () => {
     http.expectOne('/api/messages').flush([]);
-    submit('hello');
-    const messages = [message(1, 'hello'), message(2, 'Hi there!', 'assistant')];
+    const input = submit('hello');
+    const req = http.expectOne({ method: 'POST', url: '/api/messages' });
+    fixture.detectChanges();
+    expect(element.querySelector('[type=submit]')).toBeNull();
+
+    const stop = element.querySelector<HTMLButtonElement>('.stop')!;
+    stop.click();
+    http.expectOne({ method: 'POST', url: '/api/messages/stop' }).flush(null);
+    fixture.detectChanges();
+    expect(stop.disabled).toBe(true);
+
+    const messages = [message(1, 'hello'), message(2, 'Hi', 'assistant')];
+    req.flush(lines({ type: 'delta', text: 'Hi ' }, { type: 'done', messages }));
+    await fixture.whenStable();
+    const texts = [...element.querySelectorAll('.message p')].map((p) => p.textContent);
+    expect(texts).toEqual(['hello', 'Hi']);
+    expect(element.querySelector('.stop')).toBeNull();
+    expect(element.querySelector('[type=submit]')).toBeTruthy();
+    expect(input.value).toBe('');
+  });
+
+  it('gives the text back when the answer is stopped before the first word', async () => {
+    http.expectOne('/api/messages').flush([]);
+    const input = submit('hello');
     http
       .expectOne({ method: 'POST', url: '/api/messages' })
-      .flush(
-        lines(
-          { type: 'delta', text: 'Hi ' },
-          { type: 'delta', text: 'there!' },
-          { type: 'done', messages },
-        ),
-      );
+      .flush(lines({ type: 'done', messages: [] }));
+    await fixture.whenStable();
+    expect(element.querySelector('.message')).toBeNull();
+    expect(element.querySelector('[role=alert]')).toBeNull();
+    expect(input.value).toBe('hello');
+  });
 
-    const shown = [0, 1, 2, 3].map((step) => {
-      if (step) vi.advanceTimersByTime(40);
-      fixture.detectChanges();
-      return element.querySelector('.message:not(.user) p')?.textContent;
-    });
-    expect(shown).toEqual([undefined, 'Hi ', 'Hi there!', 'Hi there!']);
-    expect(element.querySelectorAll('.message time').length).toBe(2);
+  it('shows an error and allows another try when stopping fails', async () => {
+    http.expectOne('/api/messages').flush([]);
+    submit('hello');
+    const req = http.expectOne({ method: 'POST', url: '/api/messages' });
+    fixture.detectChanges();
+    const stop = element.querySelector<HTMLButtonElement>('.stop')!;
+    stop.click();
+    http.expectOne({ method: 'POST', url: '/api/messages/stop' }).error(new ProgressEvent('error'));
+    fixture.detectChanges();
+    expect(element.querySelector('[role=alert]')!.textContent).toContain('Could not stop');
+    expect(stop.disabled).toBe(false);
+    req.flush(lines({ type: 'done', messages: [] }));
   });
 
   it.each([
@@ -113,6 +132,35 @@ describe('Chat', () => {
     expect(element.querySelector('[role=alert]')!.textContent).toContain('Could not get an answer');
     expect(element.querySelector('.message')).toBeNull();
     expect(input.value).toBe('hello');
+  });
+
+  it('makes a task from a user message and shows it as JSON', async () => {
+    http.expectOne('/api/messages').flush([message(1, 'call Anna'), message(2, 'OK', 'assistant')]);
+    await fixture.whenStable();
+    const buttons = element.querySelectorAll<HTMLButtonElement>('.make-task');
+    expect(buttons.length).toBe(1);
+    buttons[0].click();
+    await fixture.whenStable();
+    expect(buttons[0].disabled).toBe(true);
+
+    const task = { title: 'Call Anna', dueDate: null, priority: 'high' };
+    http.expectOne({ method: 'POST', url: '/api/messages/1/task' }).flush(task);
+    await fixture.whenStable();
+    expect(JSON.parse(element.querySelector('.message pre')!.textContent!)).toEqual(task);
+    expect(element.querySelector('.make-task')).toBeNull();
+  });
+
+  it('shows an error and allows another try when making a task fails', async () => {
+    http.expectOne('/api/messages').flush([message(1, 'call Anna')]);
+    await fixture.whenStable();
+    const button = element.querySelector<HTMLButtonElement>('.make-task')!;
+    button.click();
+    http
+      .expectOne({ method: 'POST', url: '/api/messages/1/task' })
+      .error(new ProgressEvent('error'));
+    await fixture.whenStable();
+    expect(element.querySelector('[role=alert]')!.textContent).toContain('Could not make a task');
+    expect(element.querySelector<HTMLButtonElement>('.make-task')!.disabled).toBe(false);
   });
 
   it('does not send a blank message', () => {

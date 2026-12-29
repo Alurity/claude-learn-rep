@@ -1,13 +1,9 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, JsonPipe } from '@angular/common';
 import { afterRenderEffect, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
-import { concatMap, delay, of } from 'rxjs';
-import { ChatApi, Message } from './chat-api';
-
-/** Pause before each piece of the answer (about one word), so that the user can see it being written. */
-const TYPING_DELAY_MS = 40;
+import { ChatApi, Message, Task } from './chat-api';
 
 @Component({
-  imports: [DatePipe],
+  imports: [DatePipe, JsonPipe],
   selector: 'app-chat',
   styleUrl: './chat.scss',
   templateUrl: './chat.html',
@@ -22,6 +18,9 @@ export class Chat {
   protected readonly pending = signal('');
   /** The part of the AI answer that has arrived so far. */
   protected readonly answer = signal('');
+  protected readonly stopping = signal(false);
+  /** The tasks made from messages, by message id. A task is 'loading' until the AI has made it. */
+  protected readonly tasks = signal<Record<number, Task | 'loading' | undefined>>({});
   protected readonly error = signal('');
 
   constructor() {
@@ -41,6 +40,7 @@ export class Chat {
     let previousHeight = 0;
     afterRenderEffect(() => {
       this.messages();
+      this.tasks();
       const justSent = this.pending() && !this.answer();
       const element = this.history().nativeElement;
       const wasAtBottom = element.scrollTop + element.clientHeight >= previousHeight - 20;
@@ -57,21 +57,15 @@ export class Chat {
     this.pending.set(text);
     this.error.set('');
     input.value = '';
-    // Browsers slow down timers in background tabs, so there the answer is shown without a delay.
-    const typed = this.api
-      .send(text)
-      .pipe(
-        concatMap((event) =>
-          document.hidden ? of(event) : of(event).pipe(delay(TYPING_DELAY_MS)),
-        ),
-      );
-    typed.subscribe({
+    this.api.send(text).subscribe({
       next: (event) => {
         if (event.type === 'delta') {
           this.answer.update((answer) => answer + event.text);
         } else {
           this.messages.update((messages) => [...messages, ...event.messages]);
           this.finish();
+          // Stopped before the first word, so nothing was saved.
+          if (!event.messages.length) input.value = text;
         }
       },
       error: () => {
@@ -82,8 +76,38 @@ export class Chat {
     });
   }
 
+  protected stop(input: HTMLInputElement): void {
+    this.stopping.set(true);
+    this.error.set('');
+    // The Stop button is about to disappear, so keep the keyboard focus in the form.
+    input.focus();
+    this.api.stop().subscribe({
+      error: () => {
+        this.error.set('Could not stop the answer. Please try again.');
+        this.stopping.set(false);
+      },
+    });
+  }
+
+  protected makeTask(id: number): void {
+    if (this.tasks()[id]) return;
+    const setTask = (task?: Task | 'loading') =>
+      this.tasks.update((tasks) => ({ ...tasks, [id]: task }));
+
+    setTask('loading');
+    this.error.set('');
+    this.api.makeTask(id).subscribe({
+      next: setTask,
+      error: () => {
+        this.error.set('Could not make a task. Please try again.');
+        setTask();
+      },
+    });
+  }
+
   private finish(): void {
     this.pending.set('');
     this.answer.set('');
+    this.stopping.set(false);
   }
 }
