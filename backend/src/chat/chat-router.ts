@@ -1,12 +1,16 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Router } from 'express';
 import { z } from 'zod';
-import type { ChatTurn } from './chat-assistant.ts';
-import type { Task } from './task-extractor.ts';
+import type { AnswerPart, ChatTurn } from './chat-assistant.ts';
+import type { Task } from './task.ts';
 
 interface Message extends ChatTurn {
   id: number;
   createdAt: string;
+  /** The task that the AI created, if the user asked for one in this message. */
+  task?: Task;
+  /** The task that the user only mentioned in this message, without asking to create it. */
+  suggestedTask?: Task;
 }
 
 /** One line of the streamed response to POST /api/messages. */
@@ -25,14 +29,13 @@ const NewMessage = z.object({
   text: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
 });
 
-interface ChatAi {
-  /** Yields the AI answer to the last turn of the conversation, piece by piece, until `signal` stops it. */
-  ask: (conversation: ChatTurn[], signal: AbortSignal) => AsyncIterable<string>;
-  /** Describes one message as a task. */
-  extractTask: (text: string, sentAt: Date) => Promise<Task>;
-}
-
-export function createChatRouter({ ask, extractTask }: ChatAi) {
+/**
+ * `ask` yields the AI answer to the last turn of the conversation, piece by piece, until `signal` stops it.
+ * If there is a task in that turn, it also yields the task.
+ */
+export function createChatRouter(
+  ask: (conversation: ChatTurn[], signal: AbortSignal) => AsyncIterable<AnswerPart>,
+) {
   const router = Router();
 
   // In memory only: the history is lost when the server restarts.
@@ -41,7 +44,7 @@ export function createChatRouter({ ask, extractTask }: ChatAi) {
   /** The answers that are being written now. */
   const inProgress = new Set<AbortController>();
 
-  const addMessage = (turn: ChatTurn, createdAt: string): Message => {
+  const addMessage = (turn: Omit<Message, 'id' | 'createdAt'>, createdAt: string): Message => {
     const message = { id: messages.length + 1, ...turn, createdAt };
     messages.push(message);
     return message;
@@ -72,9 +75,15 @@ export function createChatRouter({ ask, extractTask }: ChatAi) {
     inProgress.add(controller);
 
     let answer = '';
+    let tasks: Pick<Message, 'task' | 'suggestedTask'> = {};
     try {
-      for await (const text of ask([...messages, question], signal)) {
+      for await (const part of ask([...messages, question], signal)) {
         if (signal.aborted) break;
+        if (part.type === 'task') {
+          tasks = part.requested ? { task: part.task } : { suggestedTask: part.task };
+          continue;
+        }
+        const { text } = part;
         if (!res.headersSent) res.status(201).type('application/x-ndjson');
         answer += text;
         write({ type: 'delta', text });
@@ -101,7 +110,7 @@ export function createChatRouter({ ask, extractTask }: ChatAi) {
     // Stopped before the first word: there is no answer, so the question is not saved either.
     const saved = answer.trim()
       ? [
-          addMessage(question, askedAt),
+          addMessage({ ...question, ...tasks }, askedAt),
           addMessage({ role: 'assistant', text: answer.trim() }, new Date().toISOString()),
         ]
       : [];
@@ -114,21 +123,6 @@ export function createChatRouter({ ask, extractTask }: ChatAi) {
   router.post('/stop', (_req, res) => {
     for (const controller of inProgress) controller.abort();
     res.status(204).end();
-  });
-
-  // Returns a saved message as task JSON. The task itself is not saved.
-  router.post('/:id/task', async (req, res) => {
-    const message = messages.find(({ id }) => String(id) === req.params.id);
-    if (!message) {
-      res.status(404).json({ error: 'Message not found' });
-      return;
-    }
-    try {
-      res.json(await extractTask(message.text, new Date(message.createdAt)));
-    } catch (error) {
-      console.error('Task extraction failed:', error instanceof Error ? error.message : error);
-      res.status(502).json({ error: 'Could not make a task from the message' });
-    }
   });
 
   return router;

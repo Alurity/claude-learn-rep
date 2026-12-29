@@ -7,6 +7,10 @@ export interface Message {
   role: 'user' | 'assistant';
   text: string;
   createdAt: string;
+  /** The task that the AI created, if the user asked for one in this message. */
+  task?: Task;
+  /** The task that the user only mentioned in this message, without asking to create it. */
+  suggestedTask?: Task;
 }
 
 /** The JSON that the AI makes from a message. */
@@ -29,11 +33,6 @@ export class ChatApi {
 
   getHistory(): Observable<Message[]> {
     return this.http.get<Message[]>('/api/messages');
-  }
-
-  /** Asks the AI to describe a saved message as a task. */
-  makeTask(messageId: number): Observable<Task> {
-    return this.http.post<Task>(`/api/messages/${messageId}/task`, null);
   }
 
   /** Stops the answer being written. `send` then emits the part that was saved. */
