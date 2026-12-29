@@ -9,7 +9,18 @@ export interface Message {
   createdAt: string;
 }
 
-/** A piece of the AI answer, or the two saved messages once the answer is complete. */
+/** The JSON that the AI makes from a message. */
+export interface Task {
+  title: string;
+  /** YYYY-MM-DD, or null when the message has no date. */
+  dueDate: string | null;
+  priority: 'low' | 'medium' | 'high';
+}
+
+/**
+ * A piece of the AI answer, or the two saved messages once the answer is complete or stopped.
+ * There are no saved messages if it was stopped before the first word.
+ */
 export type ChatEvent = { type: 'delta'; text: string } | { type: 'done'; messages: Message[] };
 
 @Injectable({ providedIn: 'root' })
@@ -18,6 +29,16 @@ export class ChatApi {
 
   getHistory(): Observable<Message[]> {
     return this.http.get<Message[]>('/api/messages');
+  }
+
+  /** Asks the AI to describe a saved message as a task. */
+  makeTask(messageId: number): Observable<Task> {
+    return this.http.post<Task>(`/api/messages/${messageId}/task`, null);
+  }
+
+  /** Stops the answer being written. `send` then emits the part that was saved. */
+  stop(): Observable<void> {
+    return this.http.post<void>('/api/messages/stop', null);
   }
 
   /** Sends a message and emits the AI answer while it is being written. */
