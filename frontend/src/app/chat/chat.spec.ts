@@ -134,33 +134,42 @@ describe('Chat', () => {
     expect(input.value).toBe('hello');
   });
 
-  it('makes a task from a user message and shows it as JSON', async () => {
-    http.expectOne('/api/messages').flush([message(1, 'call Anna'), message(2, 'OK', 'assistant')]);
+  it('offers a button only for a message with a task and shows the task as JSON', async () => {
+    const task = { title: 'Call Anna', dueDate: null, priority: 'high' };
+    http
+      .expectOne('/api/messages')
+      .flush([
+        message(1, 'hello'),
+        message(2, 'Hi!', 'assistant'),
+        { ...message(3, 'I need to call Anna'), suggestedTask: task },
+        message(4, 'Good luck!', 'assistant'),
+      ]);
     await fixture.whenStable();
     const buttons = element.querySelectorAll<HTMLButtonElement>('.make-task');
     expect(buttons.length).toBe(1);
-    buttons[0].click();
-    await fixture.whenStable();
-    expect(buttons[0].disabled).toBe(true);
+    expect(buttons[0].closest('.message')!.textContent).toContain('I need to call Anna');
+    expect(element.querySelector('.message pre')).toBeNull();
 
-    const task = { title: 'Call Anna', dueDate: null, priority: 'high' };
-    http.expectOne({ method: 'POST', url: '/api/messages/1/task' }).flush(task);
+    buttons[0].click();
     await fixture.whenStable();
     expect(JSON.parse(element.querySelector('.message pre')!.textContent!)).toEqual(task);
     expect(element.querySelector('.make-task')).toBeNull();
   });
 
-  it('shows an error and allows another try when making a task fails', async () => {
-    http.expectOne('/api/messages').flush([message(1, 'call Anna')]);
-    await fixture.whenStable();
-    const button = element.querySelector<HTMLButtonElement>('.make-task')!;
-    button.click();
+  it('shows the task that the AI created', async () => {
+    http.expectOne('/api/messages').flush([]);
+    submit('create a task: call Anna');
+    const task = { title: 'Call Anna', dueDate: null, priority: 'high' };
+    const messages = [
+      { ...message(1, 'create a task: call Anna'), task },
+      message(2, 'Done', 'assistant'),
+    ];
     http
-      .expectOne({ method: 'POST', url: '/api/messages/1/task' })
-      .error(new ProgressEvent('error'));
+      .expectOne({ method: 'POST', url: '/api/messages' })
+      .flush(lines({ type: 'delta', text: 'Done' }, { type: 'done', messages }));
     await fixture.whenStable();
-    expect(element.querySelector('[role=alert]')!.textContent).toContain('Could not make a task');
-    expect(element.querySelector<HTMLButtonElement>('.make-task')!.disabled).toBe(false);
+    expect(JSON.parse(element.querySelector('.message.user pre')!.textContent!)).toEqual(task);
+    expect(element.querySelector('.make-task')).toBeNull();
   });
 
   it('does not send a blank message', () => {

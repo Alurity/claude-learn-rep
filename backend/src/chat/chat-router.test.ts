@@ -3,25 +3,23 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import express from 'express';
-import type { ChatTurn } from './chat-assistant.ts';
+import type { AnswerPart, ChatTurn } from './chat-assistant.ts';
 import { createChatRouter } from './chat-router.ts';
-import type { Task } from './task-extractor.ts';
+import type { Task } from './task.ts';
 
 let server: Server;
 let baseUrl: string;
-const ask = mock.fn<(conversation: ChatTurn[], signal: AbortSignal) => AsyncIterable<string>>();
-const extractTask = mock.fn<(text: string, sentAt: Date) => Promise<Task>>();
+const ask = mock.fn<(conversation: ChatTurn[], signal: AbortSignal) => AsyncIterable<AnswerPart>>();
 
 beforeEach(async () => {
   ask.mock.resetCalls();
-  extractTask.mock.resetCalls();
   ask.mock.mockImplementation(async function* (conversation) {
-    yield 'answer to ';
-    yield `${conversation.at(-1)?.text}`;
+    yield textPart('answer to ');
+    yield textPart(`${conversation.at(-1)?.text}`);
   });
   server = express()
     .use(express.json())
-    .use('/api/messages', createChatRouter({ ask, extractTask }))
+    .use('/api/messages', createChatRouter(ask))
     .listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   baseUrl = `http://localhost:${(server.address() as AddressInfo).port}`;
@@ -31,6 +29,10 @@ afterEach(() => {
   server.closeAllConnections();
   server.close();
 });
+
+function textPart(text: string): AnswerPart {
+  return { type: 'text', text };
+}
 
 function postMessage(body: unknown) {
   return fetch(`${baseUrl}/api/messages`, {
@@ -85,9 +87,9 @@ test('each piece is sent before the answer is finished', { timeout: 5000 }, asyn
   let finish = () => {};
   const finished = new Promise<void>((resolve) => (finish = resolve));
   ask.mock.mockImplementation(async function* () {
-    yield 'first';
+    yield textPart('first');
     await finished;
-    yield ' second';
+    yield textPart(' second');
   });
   const reader = (await postMessage({ text: 'hello' })).body!.getReader();
   const { value } = await reader.read();
@@ -101,9 +103,9 @@ test('the answer is saved even if the user leaves early', { timeout: 5000 }, asy
   let finish = () => {};
   const finished = new Promise<void>((resolve) => (finish = resolve));
   ask.mock.mockImplementation(async function* () {
-    yield 'first';
+    yield textPart('first');
     await finished;
-    yield ' second';
+    yield textPart(' second');
   });
   const reader = (await postMessage({ text: 'hello' })).body!.getReader();
   await reader.read();
@@ -116,7 +118,7 @@ test('the answer is saved even if the user leaves early', { timeout: 5000 }, asy
 
 test('stopping saves the part of the answer written so far', { timeout: 5000 }, async () => {
   ask.mock.mockImplementation(async function* () {
-    for (let i = 0; i < 1000; i++) yield 'word ';
+    for (let i = 0; i < 1000; i++) yield textPart('word ');
   });
   const reader = (await postMessage({ text: 'hello' })).body!.getReader();
   const decoder = new TextDecoder();
@@ -138,7 +140,7 @@ test('stopping before the first word saves nothing', { timeout: 5000 }, async ()
   ask.mock.mockImplementation(async function* (_conversation, signal) {
     asked();
     await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
-    yield 'too late';
+    yield textPart('too late');
   });
   const response = postMessage({ text: 'hello' });
   await waiting;
@@ -150,7 +152,7 @@ test('stopping before the first word saves nothing', { timeout: 5000 }, async ()
 test('nothing is saved when the answer breaks off', async (t) => {
   t.mock.method(console, 'error', () => {});
   ask.mock.mockImplementation(async function* () {
-    yield 'first';
+    yield textPart('first');
     throw new Error('connection lost');
   });
   const events = await readEvents(await postMessage({ text: 'hello' }));
@@ -167,34 +169,30 @@ test('nothing is saved when the AI fails', async (t) => {
   assert.deepEqual(await getHistory(), []);
 });
 
-test('a saved message is returned as a task', async () => {
+test('a task created by the AI is saved with the message', async () => {
   const task: Task = { title: 'Call Anna', dueDate: '2026-12-30', priority: 'high' };
-  extractTask.mock.mockImplementation(async () => task);
-  await (await postMessage({ text: 'call Anna tomorrow' })).text();
-  const res = await fetch(`${baseUrl}/api/messages/1/task`, { method: 'POST' });
-  assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), task);
-  const [question] = await getHistory();
-  assert.deepEqual(extractTask.mock.calls[0]?.arguments, [
-    'call Anna tomorrow',
-    new Date(question.createdAt),
-  ]);
-});
-
-test('a task cannot be made from an unknown message', async () => {
-  const res = await fetch(`${baseUrl}/api/messages/1/task`, { method: 'POST' });
-  assert.equal(res.status, 404);
-  assert.equal(extractTask.mock.callCount(), 0);
-});
-
-test('a failed task extraction returns an error', async (t) => {
-  t.mock.method(console, 'error', () => {});
-  extractTask.mock.mockImplementation(async () => {
-    throw new Error('wrong JSON');
+  ask.mock.mockImplementation(async function* () {
+    yield { type: 'task', task, requested: true };
+    yield textPart('Done');
   });
-  await (await postMessage({ text: 'hello' })).text();
-  const res = await fetch(`${baseUrl}/api/messages/1/task`, { method: 'POST' });
-  assert.equal(res.status, 502);
+  const events = await readEvents(await postMessage({ text: 'create a task: call Anna' }));
+  assert.deepEqual(events[0], { type: 'delta', text: 'Done' });
+  const [question, answer] = events[1].messages;
+  assert.deepEqual(question.task, task);
+  assert.equal('task' in answer, false);
+  assert.deepEqual(await getHistory(), [question, answer]);
+});
+
+test('a task that the user only mentioned is saved as a suggestion', async () => {
+  const task: Task = { title: 'Call Anna', dueDate: null, priority: 'medium' };
+  ask.mock.mockImplementation(async function* () {
+    yield { type: 'task', task, requested: false };
+    yield textPart('Good luck');
+  });
+  await (await postMessage({ text: 'I need to call Anna' })).text();
+  const [question] = await getHistory();
+  assert.deepEqual(question.suggestedTask, task);
+  assert.equal('task' in question, false);
 });
 
 test('invalid messages are rejected', async () => {

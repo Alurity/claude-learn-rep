@@ -12,20 +12,10 @@
     <div class="message" [class.user]="message.role === 'user'">
       <p>{{ message.text }}</p>
       <time [attr.datetime]="message.createdAt">{{ message.createdAt | date: 'short' }}</time>
-      @if (message.role === 'user') {
-        @let task = tasks()[message.id];
-        @if (task && task !== 'loading') {
-          <pre>{{ task | json }}</pre>
-        } @else {
-          <button
-            type="button"
-            class="make-task"
-            [disabled]="task === 'loading'"
-            (click)="makeTask(message.id)"
-          >
-            {{ task === 'loading' ? 'Making task…' : 'Make task' }}
-          </button>
-        }
+      @if (message.task) {
+        <pre>{{ message.task | json }}</pre>
+      } @else if (message.suggestedTask) {
+        <button type="button" class="make-task" (click)="makeTask(message.id)">Make task</button>
       }
     </div>
   } @empty {

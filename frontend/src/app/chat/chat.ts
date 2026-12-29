@@ -1,6 +1,6 @@
 import { DatePipe, JsonPipe } from '@angular/common';
 import { afterRenderEffect, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
-import { ChatApi, Message, Task } from './chat-api';
+import { ChatApi, Message } from './chat-api';
 
 @Component({
   imports: [DatePipe, JsonPipe],
@@ -19,8 +19,6 @@ export class Chat {
   /** The part of the AI answer that has arrived so far. */
   protected readonly answer = signal('');
   protected readonly stopping = signal(false);
-  /** The tasks made from messages, by message id. A task is 'loading' until the AI has made it. */
-  protected readonly tasks = signal<Record<number, Task | 'loading' | undefined>>({});
   protected readonly error = signal('');
 
   constructor() {
@@ -40,7 +38,6 @@ export class Chat {
     let previousHeight = 0;
     afterRenderEffect(() => {
       this.messages();
-      this.tasks();
       const justSent = this.pending() && !this.answer();
       const element = this.history().nativeElement;
       const wasAtBottom = element.scrollTop + element.clientHeight >= previousHeight - 20;
@@ -89,20 +86,13 @@ export class Chat {
     });
   }
 
+  /** Turns the task that the AI found in a message into a created one. */
   protected makeTask(id: number): void {
-    if (this.tasks()[id]) return;
-    const setTask = (task?: Task | 'loading') =>
-      this.tasks.update((tasks) => ({ ...tasks, [id]: task }));
-
-    setTask('loading');
-    this.error.set('');
-    this.api.makeTask(id).subscribe({
-      next: setTask,
-      error: () => {
-        this.error.set('Could not make a task. Please try again.');
-        setTask();
-      },
-    });
+    this.messages.update((messages) =>
+      messages.map((message) =>
+        message.id === id ? { ...message, task: message.suggestedTask } : message,
+      ),
+    );
   }
 
   private finish(): void {
