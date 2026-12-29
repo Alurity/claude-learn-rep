@@ -3,14 +3,22 @@
 }
 
 main {
+  box-sizing: border-box;
   flex: 1;
   min-width: 0;
+  height: 100dvh;
   padding: 2rem;
   font-family: system-ui, sans-serif;
+  overflow-y: auto;
 }
 
 @media (max-width: 600px) {
   .layout {
     flex-direction: column;
+  }
+
+  main {
+    flex: none;
+    height: auto;
   }
 }

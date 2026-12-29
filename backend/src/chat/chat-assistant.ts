@@ -1,7 +1,7 @@
 import type Groq from 'groq-sdk';
 import { z } from 'zod';
 import { getGroqClient, GROQ_MODEL } from './groq-client.ts';
-import { describeTaskFields, Task } from './task.ts';
+import { describeTaskFields, Task } from '../tasks/task.ts';
 
 export interface ChatTurn {
   role: 'user' | 'assistant';
@@ -40,7 +40,7 @@ const saveTaskTool = (): Groq.Chat.ChatCompletionTool => ({
 Use it once per message. If there are several tasks, save the first one.
 ${describeTaskFields(new Date())}
 - requested: true if the user told you to create a task or a reminder, false if they only mentioned something they have to do.
-- reply: your answer to the user, in the language of the message. If requested is true, confirm the task in one short sentence, and if they asked for several tasks, also ask them to send the others one by one. If requested is false, answer like a friend would and do not mention tasks.`,
+- reply: your answer to the user, in the language of the message. If you mention the date, write the month as a word, like "7 August", so that the user can see how you understood it. If requested is true, confirm the task in one short sentence, and if they asked for several tasks, also ask them to send the others one by one. If requested is false, answer like a friend would and do not mention tasks.`,
     parameters: z.toJSONSchema(TaskReply),
   },
 });
